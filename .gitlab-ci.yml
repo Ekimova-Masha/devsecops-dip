@@ -3,6 +3,8 @@ stages:
 test_runner:
   stage: test
   image: alpine:latest
+  tags:
+    - my-runner
   script:
     - echo "GitLab Runner works!"
     - echo "Docker executor works!"
