@@ -1,0 +1,14 @@
+stages:
+  - test
+
+test_runner:
+  stage: test
+  image: alpine:latest
+  tags:
+    - docker
+  script:
+    - echo "GitLab Runner works!"
+    - echo "Docker executor works!"
+    - echo "Testing CI/CD pipeline..."
+    - uname -a
+    - cat /etc/os-release
