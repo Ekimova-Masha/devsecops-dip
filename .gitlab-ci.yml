@@ -6,7 +6,7 @@ test_runner:
   tags:
     - my-runner
   script:
-    - echo "GitLab Runner works!"
+    - echo "GitLab Runner works fine!"
     - echo "Docker executor works!"
     - echo "Testing CI/CD pipeline..."
     - uname -a
