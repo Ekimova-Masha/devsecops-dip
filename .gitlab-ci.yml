@@ -162,40 +162,54 @@ zap_juice_scan:
 
       NETWORK="zap-juice-${CI_JOB_ID}"
       APP_CONTAINER="juice-app-${CI_JOB_ID}"
+      NODE_VOLUME="juice-node-modules-${CI_JOB_ID}"
 
       cleanup() {
         docker rm -f "$APP_CONTAINER" >/dev/null 2>&1 || true
+        docker volume rm "$NODE_VOLUME" >/dev/null 2>&1 || true
         docker network rm "$NETWORK" >/dev/null 2>&1 || true
       }
       trap cleanup EXIT
 
       docker network create "$NETWORK"
+      docker volume create "$NODE_VOLUME"
 
       docker run -d \
         --name "$APP_CONTAINER" \
         --network "$NETWORK" \
         --network-alias juice-shop \
-        -v "$CI_PROJECT_DIR/apps/juice-shop:/app" \
+        -v "$CI_PROJECT_DIR/apps/juice-shop:/app:ro" \
+        -v "$NODE_VOLUME:/app/node_modules" \
         -w /app \
         node:18 \
-        sh -c 'npm install --legacy-peer-deps && npm start'
+        sh -c 'npm install --legacy-peer-deps --package-lock=false --no-audit --no-fund && npm start'
 
       echo "Waiting for Juice Shop..."
 
       attempt=1
-      until docker run --rm --network "$NETWORK" \
+
+      until docker run --rm \
+        --network "$NETWORK" \
         curlimages/curl:latest \
         -sS -o /dev/null http://juice-shop:3000; do
 
-        if [ "$attempt" -ge 60 ]; then
+        if ! docker inspect -f '{{.State.Running}}' "$APP_CONTAINER" | grep -q true; then
+          echo "Juice Shop container stopped unexpectedly"
           docker logs "$APP_CONTAINER"
-          echo "Juice Shop did not start"
+          exit 1
+        fi
+
+        if [ "$attempt" -ge 120 ]; then
+          echo "Juice Shop startup timeout"
+          docker logs "$APP_CONTAINER"
           exit 1
         fi
 
         sleep 5
         attempt=$((attempt + 1))
       done
+
+      echo "Juice Shop is ready!"
 
       docker run --rm \
         --network "$NETWORK" \
@@ -207,6 +221,7 @@ zap_juice_scan:
         -J juice-shop-zap.json \
         -r juice-shop-zap.html \
         -I
+
   artifacts:
     when: always
     paths:
@@ -238,7 +253,7 @@ zap_secure_scan:
         --name "$APP_CONTAINER" \
         --network "$NETWORK" \
         --network-alias secure-web-app \
-        -v "$CI_PROJECT_DIR/apps/secure-web-app:/app" \
+        -v "$CI_PROJECT_DIR/apps/secure-web-app:/app:ro" \
         -w /app \
         python:3.12-slim \
         sh -c 'pip install --no-cache-dir -r requirements.txt && gunicorn --bind 0.0.0.0:5000 run:app'
@@ -246,19 +261,29 @@ zap_secure_scan:
       echo "Waiting for Secure Web App..."
 
       attempt=1
-      until docker run --rm --network "$NETWORK" \
+
+      until docker run --rm \
+        --network "$NETWORK" \
         curlimages/curl:latest \
         -sS -o /dev/null http://secure-web-app:5000; do
 
-        if [ "$attempt" -ge 60 ]; then
+        if ! docker inspect -f '{{.State.Running}}' "$APP_CONTAINER" | grep -q true; then
+          echo "Secure Web App container stopped unexpectedly"
           docker logs "$APP_CONTAINER"
-          echo "Secure Web App did not start"
+          exit 1
+        fi
+
+        if [ "$attempt" -ge 60 ]; then
+          echo "Secure Web App startup timeout"
+          docker logs "$APP_CONTAINER"
           exit 1
         fi
 
         sleep 5
         attempt=$((attempt + 1))
       done
+
+      echo "Secure Web App is ready!"
 
       docker run --rm \
         --network "$NETWORK" \
@@ -270,6 +295,7 @@ zap_secure_scan:
         -J secure-web-app-zap.json \
         -r secure-web-app-zap.html \
         -I
+
   artifacts:
     when: always
     paths:
