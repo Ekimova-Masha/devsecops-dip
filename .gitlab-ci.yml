@@ -1,6 +1,8 @@
 stages:
   - sast_scan
   - sast_check
+  - sca_scan
+  - sca_check
 
 semgrep_juice_scan:
   stage: sast_scan
@@ -73,3 +75,75 @@ semgrep_secure_check:
       python:3-alpine
       python scripts/check-semgrep.py
       reports/secure-web-app-semgrep.json
+
+trivy_juice_scan:
+  stage: sca_scan
+  tags:
+    - my-runner
+  script:
+    - mkdir -p reports
+    - >
+      docker run --rm
+      -v "$CI_PROJECT_DIR:/src"
+      -w /src
+      aquasec/trivy:latest
+      fs
+      --scanners vuln
+      --format json
+      --output reports/juice-shop-trivy.json
+      /src/apps/juice-shop
+  artifacts:
+    when: always
+    paths:
+      - reports/juice-shop-trivy.json
+
+trivy_secure_scan:
+  stage: sca_scan
+  tags:
+    - my-runner
+  script:
+    - mkdir -p reports
+    - >
+      docker run --rm
+      -v "$CI_PROJECT_DIR:/src"
+      -w /src
+      aquasec/trivy:latest
+      fs
+      --scanners vuln
+      --format json
+      --output reports/secure-web-app-trivy.json
+      /src/apps/secure-web-app
+  artifacts:
+    when: always
+    paths:
+      - reports/secure-web-app-trivy.json
+
+trivy_juice_check:
+  stage: sca_check
+  tags:
+    - my-runner
+  dependencies:
+    - trivy_juice_scan
+  script:
+    - >
+      docker run --rm
+      -v "$CI_PROJECT_DIR:/src"
+      -w /src
+      python:3-alpine
+      python scripts/check-trivy.py
+      reports/juice-shop-trivy.json
+
+trivy_secure_check:
+  stage: sca_check
+  tags:
+    - my-runner
+  dependencies:
+    - trivy_secure_scan
+  script:
+    - >
+      docker run --rm
+      -v "$CI_PROJECT_DIR:/src"
+      -w /src
+      python:3-alpine
+      python scripts/check-trivy.py
+      reports/secure-web-app-trivy.json
