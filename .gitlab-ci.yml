@@ -1,13 +1,78 @@
 stages:
   - test
-test_runner:
-  stage: test
-  image: alpine:latest
+  - sast_scan_juice
+  - sast_check_juice
+  - sast_scan_secure
+  - sast_check_secure
+
+semgrep_juice_scan:
+  stage: sast_scan_juice
   tags:
     - my-runner
   script:
-    - echo "GitLab Runner works fine!"
-    - echo "Docker executor works!"
-    - echo "Testing CI/CD pipeline..."
-    - uname -a
-    - cat /etc/os-release
+    - mkdir -p reports
+    - >
+      docker run --rm
+      -v "$CI_PROJECT_DIR:/src"
+      -w /src
+      semgrep/semgrep
+      semgrep scan
+      --config auto
+      --json
+      --output reports/juice-shop-semgrep.json
+      /src/apps/juice-shop
+  artifacts:
+    when: always
+    paths:
+      - reports/juice-shop-semgrep.json
+
+semgrep_juice_check:
+  stage: sast_check_juice
+  tags:
+    - my-runner
+  dependencies:
+    - semgrep_juice_scan
+  script:
+    - >
+      docker run --rm
+      -v "$CI_PROJECT_DIR:/src"
+      -w /src
+      python:3-alpine
+      python scripts/check-semgrep.py
+      reports/juice-shop-semgrep.json
+
+semgrep_secure_scan:
+  stage: sast_scan_secure
+  tags:
+    - my-runner
+  script:
+    - mkdir -p reports
+    - >
+      docker run --rm
+      -v "$CI_PROJECT_DIR:/src"
+      -w /src
+      semgrep/semgrep
+      semgrep scan
+      --config auto
+      --json
+      --output reports/secure-web-app-semgrep.json
+      /src/apps/secure-web-app
+  artifacts:
+    when: always
+    paths:
+      - reports/secure-web-app-semgrep.json
+
+semgrep_secure_check:
+  stage: sast_check_secure
+  tags:
+    - my-runner
+  dependencies:
+    - semgrep_secure_scan
+  script:
+    - >
+      docker run --rm
+      -v "$CI_PROJECT_DIR:/src"
+      -w /src
+      python:3-alpine
+      python scripts/check-semgrep.py
+      reports/secure-web-app-semgrep.json
