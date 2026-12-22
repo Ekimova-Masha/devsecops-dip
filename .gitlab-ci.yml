@@ -1,12 +1,9 @@
 stages:
-  - test
-  - sast_scan_juice
-  - sast_check_juice
-  - sast_scan_secure
-  - sast_check_secure
+  - sast_scan
+  - sast_check
 
 semgrep_juice_scan:
-  stage: sast_scan_juice
+  stage: sast_scan
   tags:
     - my-runner
   script:
@@ -26,23 +23,8 @@ semgrep_juice_scan:
     paths:
       - reports/juice-shop-semgrep.json
 
-semgrep_juice_check:
-  stage: sast_check_juice
-  tags:
-    - my-runner
-  dependencies:
-    - semgrep_juice_scan
-  script:
-    - >
-      docker run --rm
-      -v "$CI_PROJECT_DIR:/src"
-      -w /src
-      python:3-alpine
-      python scripts/check-semgrep.py
-      reports/juice-shop-semgrep.json
-
 semgrep_secure_scan:
-  stage: sast_scan_secure
+  stage: sast_scan
   tags:
     - my-runner
   script:
@@ -62,8 +44,23 @@ semgrep_secure_scan:
     paths:
       - reports/secure-web-app-semgrep.json
 
+semgrep_juice_check:
+  stage: sast_check
+  tags:
+    - my-runner
+  dependencies:
+    - semgrep_juice_scan
+  script:
+    - >
+      docker run --rm
+      -v "$CI_PROJECT_DIR:/src"
+      -w /src
+      python:3-alpine
+      python scripts/check-semgrep.py
+      reports/juice-shop-semgrep.json
+
 semgrep_secure_check:
-  stage: sast_check_secure
+  stage: sast_check
   tags:
     - my-runner
   dependencies:
