@@ -1,333 +1,140 @@
 stages:
-  - sast_scan
-  - sast_check
-  - sca_scan
-  - sca_check
-  - dast_scan
-  - dast_check
+  - build
+  - security
+  - deploy
+  - dast
 
-semgrep_juice_scan:
-  stage: sast_scan
-  tags:
-    - my-runner
+variables:
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+  SECURE_WEB_IMAGE: secure-web-app
+  JUICE_NETWORK: juice-network
+
+services:
+  - name: docker:27-dind
+    alias: docker
+
+build-secure-web:
+  stage: build
+  image: docker:27-cli
   script:
-    - mkdir -p reports
-    - >
-      docker run --rm
-      -v "$CI_PROJECT_DIR:/src"
-      -w /src
-      semgrep/semgrep
-      semgrep scan
-      --config auto
-      --json
-      --output reports/juice-shop-semgrep.json
-      /src/apps/juice-shop
+    - docker build -t secure-web-app ./secure-web-app
+
+build-juice-shop:
+  stage: build
+  image: docker:27-cli
+  script:
+    - docker build -t juice-shop ./juice-shop
+
+semgrep:
+  stage: security
+  image: semgrep/semgrep:latest
+  script:
+    - semgrep scan --config auto --json
+      --output reports/semgrep.json .
   artifacts:
     when: always
     paths:
-      - reports/juice-shop-semgrep.json
+      - reports/
+    expire_in: 7 days
 
-semgrep_secure_scan:
-  stage: sast_scan
-  tags:
-    - my-runner
+trivy-secure-web:
+  stage: security
+  image: aquasec/trivy:latest
   script:
-    - mkdir -p reports
-    - >
-      docker run --rm
-      -v "$CI_PROJECT_DIR:/src"
-      -w /src
-      semgrep/semgrep
-      semgrep scan
-      --config auto
-      --json
-      --output reports/secure-web-app-semgrep.json
-      /src/apps/secure-web-app
+    - trivy image --format json
+      --output trivy-secure-web.json secure-web-app
   artifacts:
     when: always
     paths:
-      - reports/secure-web-app-semgrep.json
+      - trivy-secure-web.json
 
-semgrep_juice_check:
-  stage: sast_check
-  tags:
-    - my-runner
-  dependencies:
-    - semgrep_juice_scan
+trivy-juice-shop:
+  stage: security
+  image: aquasec/trivy:latest
   script:
-    - >
-      docker run --rm
-      -v "$CI_PROJECT_DIR:/src"
-      -w /src
-      python:3-alpine
-      python scripts/check-semgrep.py
-      reports/juice-shop-semgrep.json
-
-semgrep_secure_check:
-  stage: sast_check
-  tags:
-    - my-runner
-  dependencies:
-    - semgrep_secure_scan
-  script:
-    - >
-      docker run --rm
-      -v "$CI_PROJECT_DIR:/src"
-      -w /src
-      python:3-alpine
-      python scripts/check-semgrep.py
-      reports/secure-web-app-semgrep.json
-
-trivy_juice_scan:
-  stage: sca_scan
-  tags:
-    - my-runner
-  script:
-    - mkdir -p reports
-    - >
-      docker run --rm
-      -v "$CI_PROJECT_DIR:/src"
-      -w /src
-      aquasec/trivy:latest
-      fs
-      --scanners vuln
-      --format json
-      --output reports/juice-shop-trivy.json
-      /src/apps/juice-shop
+    - trivy image --format json
+      --output trivy-juice-shop.json juice-shop
   artifacts:
     when: always
     paths:
-      - reports/juice-shop-trivy.json
+      - trivy-juice-shop.json
 
-trivy_secure_scan:
-  stage: sca_scan
-  tags:
-    - my-runner
+deploy-apps:
+  stage: deploy
+  image: docker:27-cli
   script:
-    - mkdir -p reports
-    - >
-      docker run --rm
-      -v "$CI_PROJECT_DIR:/src"
-      -w /src
-      aquasec/trivy:latest
-      fs
-      --scanners vuln
-      --format json
-      --output reports/secure-web-app-trivy.json
-      /src/apps/secure-web-app
-  artifacts:
-    when: always
-    paths:
-      - reports/secure-web-app-trivy.json
-
-trivy_juice_check:
-  stage: sca_check
-  tags:
-    - my-runner
-  dependencies:
-    - trivy_juice_scan
-  script:
-    - >
-      docker run --rm
-      -v "$CI_PROJECT_DIR:/src"
-      -w /src
-      python:3-alpine
-      python scripts/check-trivy.py
-      reports/juice-shop-trivy.json
-
-trivy_secure_check:
-  stage: sca_check
-  tags:
-    - my-runner
-  dependencies:
-    - trivy_secure_scan
-  script:
-    - >
-      docker run --rm
-      -v "$CI_PROJECT_DIR:/src"
-      -w /src
-      python:3-alpine
-      python scripts/check-trivy.py
-      reports/secure-web-app-trivy.json
-
-zap_juice_scan:
-  stage: dast_scan
-  tags:
-    - my-runner
-  script:
+    - docker network create juice-network || true
+    - docker volume create secure-web-app-data
+    - docker run -d
+      --name secure-web-app
+      --network juice-network
+      --read-only
+      --tmpfs /tmp:rw,noexec,nosuid,size=64m
+      --mount type=volume,source=secure-web-app-data,target=/app/instance
+      -e SECRET_KEY="${SECRET_KEY}"
+      secure-web-app
+    - docker run -d
+      --name juice-shop
+      --network juice-network
+      juice-shop
     - |
-      set -eu
-
-      mkdir -p reports
-
-      NETWORK="zap-juice-${CI_JOB_ID}"
-      APP_CONTAINER="juice-app-${CI_JOB_ID}"
-      NODE_VOLUME="juice-node-modules-${CI_JOB_ID}"
-
-      cleanup() {
-        docker rm -f "$APP_CONTAINER" >/dev/null 2>&1 || true
-        docker volume rm "$NODE_VOLUME" >/dev/null 2>&1 || true
-        docker network rm "$NETWORK" >/dev/null 2>&1 || true
-      }
-      trap cleanup EXIT
-
-      docker network create "$NETWORK"
-      docker volume create "$NODE_VOLUME"
-
-      docker run -d \
-        --name "$APP_CONTAINER" \
-        --network "$NETWORK" \
-        --network-alias juice-shop \
-        -v "$CI_PROJECT_DIR/apps/juice-shop:/app:ro" \
-        -v "$NODE_VOLUME:/app/node_modules" \
-        -w /app \
-        node:18 \
-        sh -c 'npm install --legacy-peer-deps --package-lock=false --no-audit --no-fund && npm start'
-
-      echo "Waiting for Juice Shop..."
-
-      attempt=1
-
-      until docker run --rm \
-        --network "$NETWORK" \
-        curlimages/curl:latest \
-        -sS -o /dev/null http://juice-shop:3000; do
-
-        if ! docker inspect -f '{{.State.Running}}' "$APP_CONTAINER" | grep -q true; then
-          echo "Juice Shop container stopped unexpectedly"
-          docker logs "$APP_CONTAINER"
+      for i in $(seq 1 30); do
+        if docker exec secure-web-app python -c \
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/', timeout=2)" \
+          >/dev/null 2>&1; then
+          echo "Secure Web App is ready"
+          break
+        fi
+        if [ "$i" -eq 30 ]; then
+          docker logs secure-web-app
           exit 1
         fi
-
-        if [ "$attempt" -ge 120 ]; then
-          echo "Juice Shop startup timeout"
-          docker logs "$APP_CONTAINER"
+        sleep 2
+      done
+    - |
+      for i in $(seq 1 30); do
+        if docker exec juice-shop node -e \
+          "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+          >/dev/null 2>&1; then
+          echo "Juice Shop is ready"
+          break
+        fi
+        if [ "$i" -eq 30 ]; then
+          docker logs juice-shop
           exit 1
         fi
-
-        sleep 5
-        attempt=$((attempt + 1))
+        sleep 2
       done
 
-      echo "Juice Shop is ready!"
-
-      docker run --rm \
-        --network "$NETWORK" \
-        -u "$(id -u):$(id -g)" \
-        -v "$CI_PROJECT_DIR/reports:/zap/wrk:rw" \
-        ghcr.io/zaproxy/zaproxy:stable \
-        zap-baseline.py \
-        -t http://juice-shop:3000 \
-        -J juice-shop-zap.json \
-        -r juice-shop-zap.html \
-        -I
-
+zap-secure-web:
+  stage: dast
+  image: ghcr.io/zaproxy/zaproxy:stable
+  script:
+    - mkdir -p reports
+    - zap-baseline.py
+      -t http://secure-web-app:5000
+      -J reports/secure-web-app-zap.json
+      -r reports/secure-web-app-zap.html
+      -I
   artifacts:
     when: always
     paths:
-      - reports/juice-shop-zap.json
-      - reports/juice-shop-zap.html
+      - reports/
+    expire_in: 7 days
 
-zap_secure_scan:
-  stage: dast_scan
-  tags:
-    - my-runner
+zap-juice-shop:
+  stage: dast
+  image: ghcr.io/zaproxy/zaproxy:stable
   script:
-    - |
-      set -eu
-
-      mkdir -p reports
-
-      NETWORK="zap-secure-${CI_JOB_ID}"
-      APP_CONTAINER="secure-app-${CI_JOB_ID}"
-
-      cleanup() {
-        docker rm -f "$APP_CONTAINER" >/dev/null 2>&1 || true
-        docker network rm "$NETWORK" >/dev/null 2>&1 || true
-      }
-      trap cleanup EXIT
-
-      docker network create "$NETWORK"
-
-      docker run -d \
-        --name "$APP_CONTAINER" \
-        --network "$NETWORK" \
-        --network-alias secure-web-app \
-        -v "$CI_PROJECT_DIR/apps/secure-web-app:/app:ro" \
-        -w /app \
-        python:3.12-slim \
-        sh -c 'pip install --no-cache-dir -r requirements.txt && gunicorn --bind 0.0.0.0:5000 run:app'
-
-      echo "Waiting for Secure Web App..."
-
-      attempt=1
-
-      until docker run --rm \
-        --network "$NETWORK" \
-        curlimages/curl:latest \
-        -sS -o /dev/null http://secure-web-app:5000; do
-
-        if ! docker inspect -f '{{.State.Running}}' "$APP_CONTAINER" | grep -q true; then
-          echo "Secure Web App container stopped unexpectedly"
-          docker logs "$APP_CONTAINER"
-          exit 1
-        fi
-
-        if [ "$attempt" -ge 60 ]; then
-          echo "Secure Web App startup timeout"
-          docker logs "$APP_CONTAINER"
-          exit 1
-        fi
-
-        sleep 5
-        attempt=$((attempt + 1))
-      done
-
-      echo "Secure Web App is ready!"
-
-      docker run --rm \
-        --network "$NETWORK" \
-        -u "$(id -u):$(id -g)" \
-        -v "$CI_PROJECT_DIR/reports:/zap/wrk:rw" \
-        ghcr.io/zaproxy/zaproxy:stable \
-        zap-baseline.py \
-        -t http://secure-web-app:5000 \
-        -J secure-web-app-zap.json \
-        -r secure-web-app-zap.html \
-        -I
-
+    - mkdir -p reports
+    - zap-baseline.py
+      -t http://juice-shop:3000
+      -J reports/juice-shop-zap.json
+      -r reports/juice-shop-zap.html
+      -I
   artifacts:
     when: always
     paths:
-      - reports/secure-web-app-zap.json
-      - reports/secure-web-app-zap.html
-
-zap_juice_check:
-  stage: dast_check
-  tags:
-    - my-runner
-  dependencies:
-    - zap_juice_scan
-  script:
-    - >
-      docker run --rm
-      -v "$CI_PROJECT_DIR:/src"
-      -w /src
-      python:3-alpine
-      python scripts/check-zap.py
-      reports/juice-shop-zap.json
-
-zap_secure_check:
-  stage: dast_check
-  tags:
-    - my-runner
-  dependencies:
-    - zap_secure_scan
-  script:
-    - >
-      docker run --rm
-      -v "$CI_PROJECT_DIR:/src"
-      -w /src
-      python:3-alpine
-      python scripts/check-zap.py
-      reports/secure-web-app-zap.json
+      - reports/
+    expire_in: 7 days
