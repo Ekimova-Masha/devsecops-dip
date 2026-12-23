@@ -52,9 +52,8 @@ sast_juice_check:
   stage: sast_check
   tags:
     - my-runner
-  image: python:3-alpine
   script:
-    - python scripts/check-semgrep.py reports/juice-shop-semgrep.json
+    - python3 scripts/check-semgrep.py reports/juice-shop-semgrep.json
   dependencies:
     - sast_juice_scan
 
@@ -62,9 +61,8 @@ sast_secure_check:
   stage: sast_check
   tags:
     - my-runner
-  image: python:3-alpine
   script:
-    - python scripts/check-semgrep.py reports/secure-web-app-semgrep.json
+    - python3 scripts/check-semgrep.py reports/secure-web-app-semgrep.json
   dependencies:
     - sast_secure_scan
 
@@ -112,9 +110,8 @@ sca_juice_check:
   stage: sca_check
   tags:
     - my-runner
-  image: python:3-alpine
   script:
-    - python scripts/check-trivy.py reports/juice-shop-trivy.json
+    - python3 scripts/check-trivy.py reports/juice-shop-trivy.json
   dependencies:
     - sca_juice_scan
 
@@ -122,9 +119,8 @@ sca_secure_check:
   stage: sca_check
   tags:
     - my-runner
-  image: python:3-alpine
   script:
-    - python scripts/check-trivy.py reports/secure-web-app-trivy.json
+    - python3 scripts/check-trivy.py reports/secure-web-app-trivy.json
   dependencies:
     - sca_secure_scan
 
@@ -283,9 +279,8 @@ zap_juice_check:
   stage: dast_check
   tags:
     - my-runner
-  image: python:3-alpine
   script:
-    - python scripts/check-zap.py reports/juice-shop-zap.json
+    - python3 scripts/check-zap.py reports/juice-shop-zap.json
   dependencies:
     - zap_juice_scan
 
@@ -293,8 +288,7 @@ zap_secure_check:
   stage: dast_check
   tags:
     - my-runner
-  image: python:3-alpine
   script:
-    - python scripts/check-zap.py reports/secure-web-app-zap.json
+    - python3 scripts/check-zap.py reports/secure-web-app-zap.json
   dependencies:
     - zap_secure_scan
