@@ -288,10 +288,6 @@ zap_secure_scan:
       - reports/secure-web-app-zap.html
 
 
-# =========================
-# DAST CHECK
-# =========================
-
 zap_juice_check:
   stage: dast_check
   tags:
@@ -305,6 +301,7 @@ zap_secure_check:
   stage: dast_check
   tags:
     - my-runner
+  when: always
   script:
     - python3 scripts/check-zap.py reports/secure-web-app-zap.json
   dependencies:
