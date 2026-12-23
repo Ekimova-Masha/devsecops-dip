@@ -13,14 +13,15 @@ sast_juice_scan:
   script:
     - mkdir -p reports
     - |
-      docker run --rm 
-        -v "$CI_PROJECT_DIR:/src" 
-        -w /src 
-        semgrep/semgrep 
-        semgrep scan 
-        --config auto 
-        --json 
-        --output reports/juice-shop-semgrep.json 
+      set -e
+      docker run --rm \
+        -v "$CI_PROJECT_DIR:/src" \
+        -w /src \
+        semgrep/semgrep \
+        semgrep scan \
+        --config auto \
+        --json \
+        --output /src/reports/juice-shop-semgrep.json \
         /src/apps/juice-shop
   artifacts:
     when: always
@@ -34,14 +35,15 @@ sast_secure_scan:
   script:
     - mkdir -p reports
     - |
-      docker run --rm 
-        -v "$CI_PROJECT_DIR:/src" 
-        -w /src 
-        semgrep/semgrep 
-        semgrep scan 
-        --config auto 
-        --json 
-        --output reports/secure-web-app-semgrep.json 
+      set -e
+      docker run --rm \
+        -v "$CI_PROJECT_DIR:/src" \
+        -w /src \
+        semgrep/semgrep \
+        semgrep scan \
+        --config auto \
+        --json \
+        --output /src/reports/secure-web-app-semgrep.json \
         /src/apps/secure-web-app
   artifacts:
     when: always
@@ -66,6 +68,7 @@ sast_secure_check:
   dependencies:
     - sast_secure_scan
 
+
 sca_juice_scan:
   stage: sca_scan
   tags:
@@ -73,13 +76,14 @@ sca_juice_scan:
   script:
     - mkdir -p reports
     - |
-      docker run --rm 
-        -v "$CI_PROJECT_DIR:/src" 
-        aquasec/trivy:latest 
-        fs 
-        --scanners vuln 
-        --format json 
-        --output /src/reports/juice-shop-trivy.json 
+      set -e
+      docker run --rm \
+        -v "$CI_PROJECT_DIR:/src" \
+        aquasec/trivy:latest \
+        fs \
+        --scanners vuln \
+        --format json \
+        --output /src/reports/juice-shop-trivy.json \
         /src/apps/juice-shop
   artifacts:
     when: always
@@ -93,18 +97,20 @@ sca_secure_scan:
   script:
     - mkdir -p reports
     - |
-      docker run --rm 
-        -v "$CI_PROJECT_DIR:/src" 
-        aquasec/trivy:latest 
-        fs 
-        --scanners vuln 
-        --format json 
-        --output /src/reports/secure-web-app-trivy.json 
+      set -e
+      docker run --rm \
+        -v "$CI_PROJECT_DIR:/src" \
+        aquasec/trivy:latest \
+        fs \
+        --scanners vuln \
+        --format json \
+        --output /src/reports/secure-web-app-trivy.json \
         /src/apps/secure-web-app
   artifacts:
     when: always
     paths:
       - reports/secure-web-app-trivy.json
+
 
 sca_juice_check:
   stage: sca_check
@@ -123,6 +129,7 @@ sca_secure_check:
     - python3 scripts/check-trivy.py reports/secure-web-app-trivy.json
   dependencies:
     - sca_secure_scan
+
 
 zap_juice_scan:
   stage: dast_scan
@@ -147,8 +154,6 @@ zap_juice_scan:
 
       docker network create "$NETWORK"
 
-      echo "Starting Juice Shop..."
-
       docker run -d \
         --name "$APP_CONTAINER" \
         --network "$NETWORK" \
@@ -156,13 +161,7 @@ zap_juice_scan:
         -v "$CI_PROJECT_DIR/apps/juice-shop:/src:ro" \
         -w /app \
         node:22-bookworm \
-        sh -c '
-          cp -a /src/. /app/ &&
-          echo "Installing dependencies..." &&
-          npm install --legacy-peer-deps --package-lock=false --no-audit --no-fund &&
-          echo "Dependencies installed. Starting application..." &&
-          exec npm start
-        '
+        sh -c 'cp -a /src/. /app/ && npm install --legacy-peer-deps --package-lock=false --no-audit --no-fund && exec npm start'
 
       echo "Waiting for Juice Shop..."
 
@@ -208,6 +207,7 @@ zap_juice_scan:
     paths:
       - reports/juice-shop-zap.json
       - reports/juice-shop-zap.html
+
 
 zap_secure_scan:
   stage: dast_scan
@@ -286,6 +286,11 @@ zap_secure_scan:
     paths:
       - reports/secure-web-app-zap.json
       - reports/secure-web-app-zap.html
+
+
+# =========================
+# DAST CHECK
+# =========================
 
 zap_juice_check:
   stage: dast_check
