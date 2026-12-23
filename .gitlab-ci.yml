@@ -13,14 +13,14 @@ sast_juice_scan:
   script:
     - mkdir -p reports
     - |
-      docker run --rm \
-        -v "$CI_PROJECT_DIR:/src" \
-        -w /src \
-        semgrep/semgrep \
-        semgrep scan \
-        --config auto \
-        --json \
-        --output reports/juice-shop-semgrep.json \
+      docker run --rm 
+        -v "$CI_PROJECT_DIR:/src" 
+        -w /src 
+        semgrep/semgrep 
+        semgrep scan 
+        --config auto 
+        --json 
+        --output reports/juice-shop-semgrep.json 
         /src/apps/juice-shop
   artifacts:
     when: always
@@ -34,14 +34,14 @@ sast_secure_scan:
   script:
     - mkdir -p reports
     - |
-      docker run --rm \
-        -v "$CI_PROJECT_DIR:/src" \
-        -w /src \
-        semgrep/semgrep \
-        semgrep scan \
-        --config auto \
-        --json \
-        --output reports/secure-web-app-semgrep.json \
+      docker run --rm 
+        -v "$CI_PROJECT_DIR:/src" 
+        -w /src 
+        semgrep/semgrep 
+        semgrep scan 
+        --config auto 
+        --json 
+        --output reports/secure-web-app-semgrep.json 
         /src/apps/secure-web-app
   artifacts:
     when: always
@@ -73,13 +73,13 @@ sca_juice_scan:
   script:
     - mkdir -p reports
     - |
-      docker run --rm \
-        -v "$CI_PROJECT_DIR:/src" \
-        aquasec/trivy:latest \
-        fs \
-        --scanners vuln \
-        --format json \
-        --output /src/reports/juice-shop-trivy.json \
+      docker run --rm 
+        -v "$CI_PROJECT_DIR:/src" 
+        aquasec/trivy:latest 
+        fs 
+        --scanners vuln 
+        --format json 
+        --output /src/reports/juice-shop-trivy.json 
         /src/apps/juice-shop
   artifacts:
     when: always
@@ -93,13 +93,13 @@ sca_secure_scan:
   script:
     - mkdir -p reports
     - |
-      docker run --rm \
-        -v "$CI_PROJECT_DIR:/src" \
-        aquasec/trivy:latest \
-        fs \
-        --scanners vuln \
-        --format json \
-        --output /src/reports/secure-web-app-trivy.json \
+      docker run --rm 
+        -v "$CI_PROJECT_DIR:/src" 
+        aquasec/trivy:latest 
+        fs 
+        --scanners vuln 
+        --format json 
+        --output /src/reports/secure-web-app-trivy.json 
         /src/apps/secure-web-app
   artifacts:
     when: always
@@ -133,6 +133,7 @@ zap_juice_scan:
       set -eu
 
       mkdir -p reports
+      chmod 777 reports
 
       NETWORK="zap-juice-${CI_JOB_ID}"
       APP_CONTAINER="juice-shop-${CI_JOB_ID}"
@@ -146,22 +147,32 @@ zap_juice_scan:
 
       docker network create "$NETWORK"
 
+      echo "Starting Juice Shop..."
+
       docker run -d \
         --name "$APP_CONTAINER" \
         --network "$NETWORK" \
         --network-alias juice-shop \
         -v "$CI_PROJECT_DIR/apps/juice-shop:/src:ro" \
         -w /app \
-        node:18 \
-        sh -c 'cp -a /src/. /app/ && npm install --legacy-peer-deps --package-lock=false --no-audit --no-fund && npm start'
+        node:22-bookworm \
+        sh -c '
+          cp -a /src/. /app/ &&
+          echo "Installing dependencies..." &&
+          npm install --legacy-peer-deps --package-lock=false --no-audit --no-fund &&
+          echo "Dependencies installed. Starting application..." &&
+          exec npm start
+        '
 
       echo "Waiting for Juice Shop..."
 
       attempt=1
+
       until docker run --rm \
         --network "$NETWORK" \
         curlimages/curl:latest \
-        -sS http://juice-shop:3000/ \
+        -fsS --max-time 5 \
+        http://juice-shop:3000/ \
         -o /dev/null; do
 
         if ! docker inspect -f '{{.State.Running}}' "$APP_CONTAINER" | grep -q true; then
@@ -170,7 +181,7 @@ zap_juice_scan:
           exit 1
         fi
 
-        if [ "$attempt" -ge 60 ]; then
+        if [ "$attempt" -ge 180 ]; then
           echo "Juice Shop startup timeout"
           docker logs "$APP_CONTAINER"
           exit 1
@@ -184,7 +195,6 @@ zap_juice_scan:
 
       docker run --rm \
         --network "$NETWORK" \
-        -u "$(id -u):$(id -g)" \
         -v "$CI_PROJECT_DIR/reports:/zap/wrk:rw" \
         ghcr.io/zaproxy/zaproxy:stable \
         zap-baseline.py \
@@ -208,6 +218,7 @@ zap_secure_scan:
       set -eu
 
       mkdir -p reports
+      chmod 777 reports
 
       NETWORK="zap-secure-${CI_JOB_ID}"
       APP_CONTAINER="secure-app-${CI_JOB_ID}"
@@ -234,10 +245,12 @@ zap_secure_scan:
       echo "Waiting for Secure Web App..."
 
       attempt=1
+
       until docker run --rm \
         --network "$NETWORK" \
         curlimages/curl:latest \
-        -sS http://secure-web-app:5000/ \
+        -fsS --max-time 5 \
+        http://secure-web-app:5000/ \
         -o /dev/null; do
 
         if ! docker inspect -f '{{.State.Running}}' "$APP_CONTAINER" | grep -q true; then
@@ -260,7 +273,6 @@ zap_secure_scan:
 
       docker run --rm \
         --network "$NETWORK" \
-        -u "$(id -u):$(id -g)" \
         -v "$CI_PROJECT_DIR/reports:/zap/wrk:rw" \
         ghcr.io/zaproxy/zaproxy:stable \
         zap-baseline.py \
