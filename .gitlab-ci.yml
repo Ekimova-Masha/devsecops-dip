@@ -14,6 +14,7 @@ sast_juice_scan:
     - mkdir -p reports
     - |
       set -e
+
       docker run --rm \
         -v "$CI_PROJECT_DIR:/src" \
         -w /src \
@@ -23,6 +24,8 @@ sast_juice_scan:
         --json \
         --output /src/reports/juice-shop-semgrep.json \
         /src/apps/juice-shop
+
+      test -s reports/juice-shop-semgrep.json
   artifacts:
     when: always
     paths:
@@ -36,6 +39,7 @@ sast_secure_scan:
     - mkdir -p reports
     - |
       set -e
+
       docker run --rm \
         -v "$CI_PROJECT_DIR:/src" \
         -w /src \
@@ -45,6 +49,8 @@ sast_secure_scan:
         --json \
         --output /src/reports/secure-web-app-semgrep.json \
         /src/apps/secure-web-app
+
+      test -s reports/secure-web-app-semgrep.json
   artifacts:
     when: always
     paths:
@@ -75,19 +81,74 @@ sca_juice_scan:
   script:
     - mkdir -p reports
     - |
-      set -e
+      set -eu
+
+      echo "Checking Juice Shop dependency files..."
+
+      find apps/juice-shop -type f \( \
+        -name "package.json" -o \
+        -name "package-lock.json" -o \
+        -name "yarn.lock" -o \
+        -name "pnpm-lock.yaml" \
+      \)
+
+      echo "Starting Trivy scan..."
+
       docker run --rm \
         -v "$CI_PROJECT_DIR:/src" \
-        aquasec/trivy:latest \
+        -w /src \
+        aquasec/trivy:0.77.0 \
         fs \
+        --debug \
         --scanners vuln \
         --format json \
         --output /src/reports/juice-shop-trivy.json \
         /src/apps/juice-shop
+
+      test -s reports/juice-shop-trivy.json
+
+      echo "Checking Trivy report..."
+
+      python3 -c '
+      import json
+      import sys
+
+      path = "reports/juice-shop-trivy.json"
+
+      with open(path, encoding="utf-8") as f:
+          report = json.load(f)
+
+      results = report.get("Results") or []
+
+      print("Trivy version:", report.get("Trivy"))
+      print("Artifact:", report.get("ArtifactName"))
+      print("Result entries:", len(results))
+
+      vulnerabilities = []
+
+      for result in results:
+          vulns = result.get("Vulnerabilities") or []
+          vulnerabilities.extend(vulns)
+
+      print("Total vulnerabilities:", len(vulnerabilities))
+
+      for severity in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"):
+          count = sum(
+              1 for v in vulnerabilities
+              if v.get("Severity", "UNKNOWN").upper() == severity
+          )
+          print(f"{severity}: {count}")
+
+      if not results:
+          print("WARNING: Trivy did not return any Results entries.")
+          print("Check debug logs and dependency files.")
+      '
+
   artifacts:
     when: always
     paths:
       - reports/juice-shop-trivy.json
+    expire_in: 30 days
 
 sca_secure_scan:
   stage: sca_scan
@@ -96,19 +157,74 @@ sca_secure_scan:
   script:
     - mkdir -p reports
     - |
-      set -e
+      set -eu
+
+      echo "Checking Secure Web App dependency files..."
+
+      find apps/secure-web-app -type f \( \
+        -name "requirements.txt" -o \
+        -name "Pipfile.lock" -o \
+        -name "poetry.lock" -o \
+        -name "uv.lock" \
+      \)
+
+      echo "Starting Trivy scan..."
+
       docker run --rm \
         -v "$CI_PROJECT_DIR:/src" \
-        aquasec/trivy:latest \
+        -w /src \
+        aquasec/trivy:0.77.0 \
         fs \
+        --debug \
         --scanners vuln \
         --format json \
         --output /src/reports/secure-web-app-trivy.json \
         /src/apps/secure-web-app
+
+      test -s reports/secure-web-app-trivy.json
+
+      echo "Checking Trivy report..."
+
+      python3 -c '
+      import json
+
+      path = "reports/secure-web-app-trivy.json"
+
+      with open(path, encoding="utf-8") as f:
+          report = json.load(f)
+
+      results = report.get("Results") or []
+
+      print("Trivy version:", report.get("Trivy"))
+      print("Artifact:", report.get("ArtifactName"))
+      print("Result entries:", len(results))
+
+      vulnerabilities = []
+
+      for result in results:
+          vulnerabilities.extend(
+              result.get("Vulnerabilities") or []
+          )
+
+      print("Total vulnerabilities:", len(vulnerabilities))
+
+      for severity in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"):
+          count = sum(
+              1 for v in vulnerabilities
+              if v.get("Severity", "UNKNOWN").upper() == severity
+          )
+          print(f"{severity}: {count}")
+
+      if not results:
+          print("WARNING: Trivy did not return any Results entries.")
+          print("Check debug logs and dependency files.")
+      '
+
   artifacts:
     when: always
     paths:
       - reports/secure-web-app-trivy.json
+    expire_in: 30 days
 
 sca_juice_check:
   stage: sca_check
@@ -280,7 +396,6 @@ zap_juice_check:
       print("This check expects a SKIPPED report.")
       sys.exit(1)
       PY
-
 zap_secure_check:
   stage: dast_check
   tags:
